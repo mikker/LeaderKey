@@ -147,3 +147,7 @@ You need to make sure your shell environment is correctly set up for non-interac
 ## License
 
 MIT
+
+## Alternative implementations
+
+- [QuantumKey](https://stampe.nu/work/quantum-key): A Leader Key style launcher for GNOME Shell that reads the same `config.json` structure, by [NRaabjerg](https://github.com/NRaabjerg)
