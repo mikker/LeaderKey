@@ -151,3 +151,4 @@ MIT
 ## Alternative implementations
 
 - [QuantumKey](https://stampe.nu/work/quantum-key): A Leader Key style launcher for GNOME Shell that reads the same `config.json` structure, by [NRaabjerg](https://github.com/NRaabjerg)
+- [Keywink](https://keywink.nheer.io/): A macOS fork with a compact key guide, text and shortcut actions, and JSON, TOML, or KDL configuration that imports your `config.json`, by [niklas-heer](https://github.com/niklas-heer)
