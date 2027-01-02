@@ -1,4 +1,5 @@
 import Cocoa
+import Combine
 import Defaults
 import KeyboardShortcuts
 import Settings
@@ -20,6 +21,7 @@ class AppDelegate: NSObject, NSApplicationDelegate,
   let config = UserConfig()
 
   var state: UserState!
+  private var cancellables = Set<AnyCancellable>()
   @IBOutlet var updaterController: SPUStandardUpdaterController!
 
   lazy var settingsWindowController = SettingsWindowController(
@@ -89,7 +91,12 @@ class AppDelegate: NSObject, NSApplicationDelegate,
 
     // Activation policy is managed solely by the Settings window
 
-    registerGlobalShortcuts()
+    config.$isLoading
+      .first { !$0 }
+      .sink { [weak self] _ in
+        self?.registerGlobalShortcuts()
+      }
+      .store(in: &cancellables)
   }
 
   func activate() {

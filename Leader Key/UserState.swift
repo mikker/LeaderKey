@@ -9,6 +9,8 @@ final class UserState: ObservableObject {
   @Published var isShowingRefreshState: Bool
   @Published var navigationPath: [Group] = []
 
+  private var cancellables = Set<AnyCancellable>()
+
   var currentGroup: Group? {
     return navigationPath.last
   }
@@ -22,6 +24,13 @@ final class UserState: ObservableObject {
     display = lastChar
     self.isShowingRefreshState = isShowingRefreshState
     self.navigationPath = []
+
+    userConfig?.$root
+      .dropFirst()
+      .sink { [weak self] _ in
+        self?.objectWillChange.send()
+      }
+      .store(in: &cancellables)
   }
 
   func clear() {

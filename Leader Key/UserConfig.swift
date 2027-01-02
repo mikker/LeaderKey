@@ -21,7 +21,8 @@ class UserConfig: ObservableObject {
   private let alertHandler: AlertHandler
   private let fileManager: FileManager
   private var lastReadChecksum: String?
-  private var isLoading = false
+  @Published private(set) var isLoading = false
+  private var loadGeneration = 0
   private let configIOQueue = DispatchQueue(label: "ConfigIO", qos: .userInitiated)
   private var saveWorkItem: DispatchWorkItem?
 
@@ -43,8 +44,9 @@ class UserConfig: ObservableObject {
 
   func reloadFromFile() {
     Events.send(.willReload)
-    loadConfig(suppressAlerts: true)
-    Events.send(.didReload)
+    loadConfig(suppressAlerts: true) {
+      Events.send(.didReload)
+    }
   }
 
   func saveConfig() {
@@ -284,13 +286,16 @@ class UserConfig: ObservableObject {
 
   // MARK: - Config Loading
 
-  private func loadConfig(suppressAlerts: Bool = false) {
+  private func loadConfig(suppressAlerts: Bool = false, completion: (() -> Void)? = nil) {
+    loadGeneration += 1
+    let generation = loadGeneration
     isLoading = true
 
     guard exists else {
       root = emptyRoot
       validationErrors = []
       isLoading = false
+      completion?()
       return
     }
 
@@ -316,16 +321,19 @@ class UserConfig: ObservableObject {
         let validationErrors = ConfigValidator.validate(group: decodedRoot)
 
         DispatchQueue.main.async {
+          guard self.loadGeneration == generation else { return }
           self.root = decodedRoot
           self.lastReadChecksum = checksum
           self.setValidationErrors(validationErrors)
           self.isLoading = false
-
+          completion?()
         }
       } catch {
         DispatchQueue.main.async {
+          guard self.loadGeneration == generation else { return }
           self.handleError(error, critical: false)
           self.isLoading = false
+          completion?()
         }
       }
     }
