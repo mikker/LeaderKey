@@ -1,3 +1,4 @@
+import Combine
 import Defaults
 import XCTest
 
@@ -27,9 +28,11 @@ final class UserConfigTests: XCTestCase {
   var testAlertManager: TestAlertManager!
   var subject: UserConfig!
   var originalSuite: UserDefaults!
+  var cancellables: Set<AnyCancellable>!
 
   override func setUp() {
     super.setUp()
+    cancellables = Set<AnyCancellable>()
 
     // Create a temporary UserDefaults suite for testing
     originalSuite = defaultsSuite
@@ -54,6 +57,7 @@ final class UserConfigTests: XCTestCase {
     defaultsSuite = originalSuite
 
     subject = nil
+    cancellables = nil
     super.tearDown()
   }
 
@@ -140,6 +144,123 @@ final class UserConfigTests: XCTestCase {
 
     XCTAssertFalse(subject.validationErrors.isEmpty)
     XCTAssertEqual(testAlertManager.shownAlerts.count, 0)
+  }
+
+  func testIsLoadingTransitionsFalseAfterRootIsPopulated() throws {
+    let json = """
+      {
+        "actions": [
+          { "key": "a", "type": "application", "value": "/Applications/Safari.app" }
+        ]
+      }
+      """
+    try json.write(to: subject.url, atomically: true, encoding: .utf8)
+
+    subject.ensureAndLoad()
+    XCTAssertTrue(subject.isLoading)
+
+    let expectation = expectation(description: "isLoading transitions to false")
+    var keysWhenReady: [String?] = []
+    subject.$isLoading
+      .first { !$0 }
+      .sink { [weak self] _ in
+        keysWhenReady = self?.subject.root.actions.map { $0.item.key } ?? []
+        expectation.fulfill()
+      }
+      .store(in: &cancellables)
+
+    wait(for: [expectation], timeout: 2.0)
+    XCTAssertEqual(keysWhenReady, ["a"])
+  }
+
+  func testIsLoadingResetsToFalseOnParseError() throws {
+    let invalidJSON = "{ invalid json }"
+    try invalidJSON.write(to: subject.url, atomically: true, encoding: .utf8)
+
+    subject.ensureAndLoad()
+    XCTAssertTrue(subject.isLoading)
+
+    let expectation = expectation(description: "isLoading resets to false on parse error")
+    subject.$isLoading
+      .first { !$0 }
+      .sink { _ in
+        expectation.fulfill()
+      }
+      .store(in: &cancellables)
+
+    wait(for: [expectation], timeout: 2.0)
+    XCTAssertEqual(subject.root, emptyRoot)
+    XCTAssertTrue(testAlertManager.shownAlerts.contains { $0.style == .warning })
+  }
+
+  func testUserStateNotifiesObserversWhenConfigRootLoads() throws {
+    let json = """
+      {
+        "actions": [
+          { "key": "a", "type": "application", "value": "/Applications/Safari.app" }
+        ]
+      }
+      """
+    try json.write(to: subject.url, atomically: true, encoding: .utf8)
+
+    let userState = UserState(userConfig: subject)
+    let expectation = expectation(description: "UserState emits objectWillChange")
+    var notifiedKeys: [String?] = []
+
+    userState.objectWillChange
+      .sink { [weak userState] in
+        // objectWillChange fires in willSet; check root on the next main-queue turn.
+        DispatchQueue.main.async {
+          notifiedKeys = userState?.userConfig.root.actions.map { $0.item.key } ?? []
+          expectation.fulfill()
+        }
+      }
+      .store(in: &cancellables)
+
+    subject.ensureAndLoad()
+    wait(for: [expectation], timeout: 2.0)
+
+    XCTAssertEqual(notifiedKeys, ["a"])
+  }
+
+  func testReloadFromFileEmitsDidReloadAfterRootUpdates() throws {
+    let initialJSON = """
+      {
+        "actions": [
+          { "key": "a", "type": "application", "value": "/Applications/Safari.app" }
+        ]
+      }
+      """
+    let updatedJSON = """
+      {
+        "actions": [
+          { "key": "b", "type": "application", "value": "/Applications/Mail.app" }
+        ]
+      }
+      """
+
+    try initialJSON.write(to: subject.url, atomically: true, encoding: .utf8)
+    subject.ensureAndLoad()
+    waitForConfigLoad()
+    XCTAssertEqual(subject.root.actions.map { $0.item.key }, ["a"])
+
+    try updatedJSON.write(to: subject.url, atomically: true, encoding: .utf8)
+
+    let expectation = expectation(description: "didReload fires after root updates")
+    var keysAtDidReload: [String?] = []
+    var isLoadingAtDidReload = true
+    Events.sink { [weak self] event in
+      guard event == .didReload, let self else { return }
+      keysAtDidReload = self.subject.root.actions.map { $0.item.key }
+      isLoadingAtDidReload = self.subject.isLoading
+      expectation.fulfill()
+    }.store(in: &cancellables)
+
+    subject.reloadFromFile()
+    wait(for: [expectation], timeout: 2.0)
+
+    XCTAssertFalse(isLoadingAtDidReload)
+    XCTAssertEqual(keysAtDidReload, ["b"])
   }
 
   private func waitForConfigLoad() {
